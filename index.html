@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portail Examen</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 20px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; width: 100%; max-width: 700px; padding: 28px; box-shadow: 0 20px 45px rgba(0,0,0,0.5); }
+    h1 { margin-top: 0; }
+    .muted { color: #94a3b8; font-size: 14px; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 18px 0; }
+    select, button { padding: 12px 18px; border-radius: 10px; border: 1px solid #475569; font-size: 15px; font-weight: 600; cursor: pointer; }
+    select { background: #0f172a; color: #f8fafc; }
+    .btn-primary { background: #6366f1; color: #fff; border: none; }
+    .btn-primary:hover { background: #4f46e5; }
+    .btn-success { background: #10b981; color: #fff; border: none; }
+    .btn-success:hover { background: #059669; }
+    .hidden { display: none !important; }
+    .banner { padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-weight: 600; font-size: 14px; }
+    .banner-error { background: #7f1d1d; border: 1px solid #ef4444; color: #fecaca; }
+    .banner-success { background: #064e3b; border: 1px solid #10b981; color: #a7f3d0; }
+    .exam-bar { display: flex; justify-content: space-between; align-items: center; background: #0b1120; padding: 14px 18px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 18px; }
+    .timer { font-size: 20px; font-weight: 800; color: #38bdf8; }
+    .timer.low { color: #f87171; }
+    .fs-hint { color: #94a3b8; font-size: 13px; }
+    .question { background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+    .question p { margin: 0 0 10px; font-weight: 600; }
+    .option { display: block; padding: 8px 10px; margin: 4px 0; border-radius: 8px; cursor: pointer; }
+    .option:hover { background: #1e293b; }
+    body.exam-locked { user-select: none; -webkit-user-select: none; }
+  </style>
+</head>
+<body>
+
+  <!-- PAGE D'ACCUEIL -->
+  <div id="screen-home" class="card">
+    <div id="home-banner" class="banner hidden"></div>
+    <h1>Portail d'Évaluation</h1>
+    <p class="muted">Le mode examen s'active en plein écran. Quitter le plein écran ou changer d'onglet arrête immédiatement l'examen et renvoie à l'accueil.</p>
+    <div class="row">
+      <label for="duration">Durée :</label>
+      <select id="duration">
+        <option value="10">10 minutes</option>
+        <option value="20" selected>20 minutes</option>
+        <option value="45">45 minutes</option>
+        <option value="60">60 minutes</option>
+      </select>
+      <button type="button" class="btn-primary" onclick="window.startExam()">Lancer le Mode Examen</button>
+    </div>
+  </div>
+
+  <!-- MODE EXAMEN (PLEIN ÉCRAN) -->
+  <div id="screen-exam" class="card hidden">
+    <div class="exam-bar">
+      <div><strong>MODE EXAMEN</strong></div>
+      <div id="timer" class="timer">20:00</div>
+      <div class="fs-hint">Échap = quitter l'examen</div>
+    </div>
+
+    <div id="questions-container"></div>
+
+    <div class="row" style="justify-content: flex-end; margin-bottom: 0;">
+      <button type="button" class="btn-success" onclick="window.finishExam()">Valider et terminer</button>
+    </div>
+  </div>
+
+  <script>
+    const QUESTIONS = [
+      { q: "1. Quelle fonction Python affiche un texte dans la console ?", options: ["echo()", "print()", "console.log()", "write()"], answer: 1 },
+      { q: "2. Quel protocole sécurise les échanges sur le Web ?", options: ["HTTP", "FTP", "HTTPS", "SMTP"], answer: 2 },
+      { q: "3. En Python, quel symbole permet d'écrire un commentaire ?", options: ["//", "/* */", "#", "<!-- -->"], answer: 2 }
+    ];
+
+    let examActive = false;
+    let timeLeft = 0;
+    let timerInterval = null;
+
+    function updateTimer() {
+      const m = Math.floor(timeLeft / 60);
+      const s = timeLeft % 60;
+      const el = document.getElementById("timer");
+      el.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+      el.classList.toggle("low", timeLeft <= 60);
+    }
+
+    function renderQuestions() {
+      document.getElementById("questions-container").innerHTML = QUESTIONS.map((item, idx) =>
+        `<div class="question"><p>${item.q}</p>` +
+        item.options.map((opt, optIdx) =>
+          `<label class="option"><input type="radio" name="q${idx}" value="${optIdx}"> ${opt}</label>`
+        ).join("") + `</div>`
+      ).join("");
+    }
+
+    function exitToHome(message, isError) {
+      examActive = false;
+      clearInterval(timerInterval);
+      document.body.classList.remove("exam-locked");
+
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if ((document.fullscreenElement || document.webkitFullscreenElement) && exitFs) {
+        exitFs.call(document).catch(() => {});
+      }
+
+      document.getElementById("screen-exam").classList.add("hidden");
+      document.getElementById("screen-home").classList.remove("hidden");
+
+      const banner = document.getElementById("home-banner");
+      if (message) {
+        banner.textContent = message;
+        banner.className = isError ? "banner banner-error" : "banner banner-success";
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+    window.startExam = function () {
+      const el = document.documentElement;
+      const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+
+      const launch = () => {
+        examActive = true;
+        timeLeft = parseInt(document.getElementById("duration").value, 10) * 60;
+        renderQuestions();
+        updateTimer();
+
+        document.body.classList.add("exam-locked");
+        document.getElementById("home-banner").classList.add("hidden");
+        document.getElementById("screen-home").classList.add("hidden");
+        document.getElementById("screen-exam").classList.remove("hidden");
+
+        clearInterval(timerInterval);
+        timerInterval = setInterval(() => {
+          timeLeft--;
+          updateTimer();
+          if (timeLeft <= 0) window.finishExam();
+        }, 1000);
+      };
+
+      if (reqFs) {
+        reqFs.call(el).then(launch).catch(() => {
+          exitToHome("Impossible de passer en plein écran sur ce navigateur.", true);
+        });
+      } else {
+        launch();
+      }
+    };
+
+    window.finishExam = function () {
+      if (!examActive) return;
+      let score = 0;
+      QUESTIONS.forEach((item, idx) => {
+        const checked = document.querySelector(`input[name="q${idx}"]:checked`);
+        if (checked && parseInt(checked.value, 10) === item.answer) score++;
+      });
+      exitToHome(`Épreuve terminée ! Note : ${score} / ${QUESTIONS.length}`, false);
+    };
+
+    function handleFullscreenExit() {
+      const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (examActive && !isFullscreen) {
+        exitToHome("Mode examen arrêté : tu as quitté le plein écran.", true);
+      }
+    }
+
+    document.addEventListener("fullscreenchange", handleFullscreenExit);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenExit);
+    document.addEventListener("visibilitychange", () => {
+      if (examActive && document.hidden) {
+        exitToHome("Mode examen arrêté : changement d'onglet détecté.", true);
+      }
+    });
+
+    document.addEventListener("contextmenu", (e) => { if (examActive) e.preventDefault(); });
+    document.addEventListener("copy", (e) => { if (examActive) e.preventDefault(); });
+    document.addEventListener("paste", (e) => { if (examActive) e.preventDefault(); });
+  </script>
+</body>
+</html>
